@@ -201,15 +201,16 @@ export function loadAppSettings(): AppSettings {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return {
-        nvidiaApiKey: typeof parsed?.nvidiaApiKey === 'string' ? parsed.nvidiaApiKey : '',
-        githubToken: typeof parsed?.githubToken === 'string' ? parsed.githubToken : '',
-      };
+      const settings = { githubToken: typeof parsed?.githubToken === 'string' ? parsed.githubToken : '' };
+      if (parsed && typeof parsed === 'object' && 'nvidiaApiKey' in parsed) {
+        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+      }
+      return settings;
     }
   } catch {
     // ignore
   }
-  return { nvidiaApiKey: '', githubToken: '' };
+  return { githubToken: '' };
 }
 
 export function saveAppSettings(settings: AppSettings): void {

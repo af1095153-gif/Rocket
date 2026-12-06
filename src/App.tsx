@@ -45,20 +45,11 @@ import {
 } from './utils/storage';
 
 function userFriendlyProviderError(status: number, details?: string) {
-  if (status === 401 || status === 403) return 'Your API key was rejected or is missing. Check Settings for NVIDIA NIM, or edit this model to update its provider key.';
+  if (status === 429) return 'High traffic right now—please wait a few seconds and try again.';
+  if (status === 503) return 'Service is temporarily unavailable. Please try again later.';
   if (status === 404) return 'Model ID not found. Check that you included the provider prefix, such as "moonshotai/kimi-k3.1-pro".';
-  if (status === 429) return 'The provider is rate-limiting requests. Wait a moment, then try again.';
-  if (status >= 500) return 'The model provider had a server error. Try again shortly or check the selected provider\'s status.';
+  if (status >= 500) return 'The model provider had a server error. Try again shortly.';
   return details || `The model provider request failed (HTTP ${status}).`;
-}
-
-function usesNvidiaEndpoint(baseUrl?: string) {
-  if (!baseUrl) return true;
-  try {
-    return new URL(baseUrl).hostname === 'integrate.api.nvidia.com';
-  } catch {
-    return false;
-  }
 }
 
 export default function App() {
@@ -68,11 +59,22 @@ export default function App() {
 
   const [versions, setVersions] = useState<ProjectVersion[]>([]);
   const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());
-  const [hasServerNimFallback, setHasServerNimFallback] = useState(false);
   const [customModels, setCustomModels] = useState<NimModelOption[]>(() => {
     try {
       const stored: unknown = JSON.parse(localStorage.getItem('rocket-custom-models') || '[]');
-      return Array.isArray(stored) ? stored.filter((item): item is NimModelOption => item && item.isCustom && typeof item.id === 'string' && typeof item.label === 'string') : [];
+      const models = Array.isArray(stored)
+        ? stored
+            .filter((item) => item && item.isCustom && typeof item.id === 'string' && typeof item.label === 'string')
+            .map((item) => ({
+              id: item.id,
+              label: item.label,
+              tag: typeof item.tag === 'string' ? item.tag : 'Custom model',
+              supportsVision: item.supportsVision === true,
+              isCustom: true,
+            }))
+        : [];
+      localStorage.setItem('rocket-custom-models', JSON.stringify(models));
+      return models;
     } catch { return []; }
   });
   const [promptValue, setPromptValue] = useState('');
@@ -143,17 +145,6 @@ export default function App() {
       mounted = false;
     };
   }, [activeProject?.id, hydrated]);
-
-  useEffect(() => {
-    fetch('/api/status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && typeof data.hasServerKey === 'boolean') {
-          setHasServerNimFallback(data.hasServerKey);
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   // Resizable split pane drag handling
   useEffect(() => {
@@ -367,25 +358,15 @@ export default function App() {
     const raw = promptValue.trim();
     if (!raw || isEnhancing || isGenerating) return;
 
-    if (!settings.nvidiaApiKey.trim() && !hasServerNimFallback) {
-      notify('error', 'Add your free NVIDIA NIM API key in Settings to use Enhance.');
-      setSettingsOpen(true);
-      return;
-    }
-
     setIsEnhancing(true);
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      const selectedModel = [...NIM_MODELS, ...customModels].find((model) => model.id === activeProject.model);
-      const requestKey = selectedModel?.apiKey?.trim() || (usesNvidiaEndpoint(selectedModel?.baseUrl) ? settings.nvidiaApiKey.trim() : '');
-      if (requestKey) headers['x-custom-api-key'] = requestKey;
       const res = await fetch('/api/generate', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           mode: 'enhance',
           model: activeProject.model,
-          baseUrl: selectedModel?.baseUrl,
           prompt: raw,
         }),
       });
@@ -411,12 +392,6 @@ export default function App() {
   const handleSubmitPrompt = async (promptOverride?: string) => {
     const text = (promptOverride ?? promptValue).trim();
     if (!text || isGenerating) return;
-
-    if (!settings.nvidiaApiKey.trim() && !hasServerNimFallback) {
-      notify('error', 'Missing NVIDIA NIM API key. Add your free key in Settings.');
-      setSettingsOpen(true);
-      return;
-    }
 
     const targetProjectId = activeProject.id;
     const baseFiles = { ...activeProject.files };
@@ -482,9 +457,6 @@ export default function App() {
 
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      const selectedModel = [...NIM_MODELS, ...customModels].find((model) => model.id === modelToUse);
-      const requestKey = selectedModel?.apiKey?.trim() || (usesNvidiaEndpoint(selectedModel?.baseUrl) ? settings.nvidiaApiKey.trim() : '');
-      if (requestKey) headers['x-custom-api-key'] = requestKey;
 
       const res = await fetch('/api/generate', {
         method: 'POST',
@@ -492,7 +464,6 @@ export default function App() {
         body: JSON.stringify({
           mode: 'generate',
           model: modelToUse,
-          baseUrl: selectedModel?.baseUrl,
           messages: conversationHistory,
           currentFiles: baseFiles,
         }),
@@ -663,7 +634,6 @@ export default function App() {
         onDeleteProject={handleDeleteProject}
   onSelectModel={handleSelectModel}
   customModels={customModels}
-  hasServerNimFallback={hasServerNimFallback}
   onAddCustomModel={handleAddCustomModel}
   onDeleteCustomModel={handleDeleteCustomModel}
   onOpenHistory={() => setHistoryOpen(true)}
@@ -714,14 +684,12 @@ export default function App() {
             selectedElement={selectedElement}
             isGenerating={isGenerating}
             isEnhancing={isEnhancing}
-            hasApiKey={Boolean(settings.nvidiaApiKey.trim()) || hasServerNimFallback}
             onPromptChange={setPromptValue}
             onAttachImage={handleAttachImage}
             onClearSelectedElement={() => setSelectedElement(null)}
             onEnhancePrompt={handleEnhancePrompt}
             onSubmitPrompt={handleSubmitPrompt}
             onStopGenerating={handleStopGenerating}
-            onOpenSettings={() => setSettingsOpen(true)}
             onNotify={notify}
           />
         </div>
@@ -779,7 +747,6 @@ export default function App() {
       <SettingsModal
         isOpen={settingsOpen}
         settings={settings}
-        hasServerNimFallback={hasServerNimFallback}
         onClose={() => setSettingsOpen(false)}
         onSave={handleSaveSettings}
       />

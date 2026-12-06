@@ -11,6 +11,8 @@ const __dirname = path.dirname(__filename);
 
 const NVIDIA_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
 const DEFAULT_MODEL = 'moonshotai/kimi-k3.1-pro';
+const SERVICE_UNAVAILABLE_MESSAGE = 'Service is temporarily unavailable. Please try again later.';
+const RATE_LIMIT_MESSAGE = 'High traffic right now—please wait a few seconds and try again.';
 const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 const app = express();
@@ -77,14 +79,13 @@ function sanitizeFiles(rawFiles: unknown): Record<string, string> | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-app.get('/api/status', (_req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  res.json({ hasServerKey: Boolean(process.env.NVIDIA_NIM_API_KEY?.trim()) });
-});
-
 app.post('/api/generate', async (req, res) => {
-  const headerKey = req.header('x-custom-api-key')?.trim() || req.header('x-nvidia-api-key')?.trim();
-  const envKey = process.env.NVIDIA_NIM_API_KEY?.trim();
+  const apiKey = process.env.NVIDIA_NIM_API_KEY?.trim();
+  if (!apiKey) {
+    res.status(503).json({ error: SERVICE_UNAVAILABLE_MESSAGE });
+    return;
+  }
+
   const body = req.body ?? {};
   const mode = body.mode === 'enhance' ? 'enhance' : 'generate';
   const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : DEFAULT_MODEL;
@@ -94,28 +95,7 @@ app.post('/api/generate', async (req, res) => {
     return;
   }
 
-  let chatCompletionsUrl = NVIDIA_CHAT_COMPLETIONS_URL;
-  if (typeof body.baseUrl === 'string' && body.baseUrl.trim()) {
-    try {
-      const baseUrl = new URL(body.baseUrl.trim());
-      if (baseUrl.protocol !== 'https:' || baseUrl.username || baseUrl.password || /^(localhost|127\.|10\.|192\.168\.|169\.254\.)/i.test(baseUrl.hostname) || /^172\.(1[6-9]|2[0-9]|3[01])\./.test(baseUrl.hostname)) throw new Error('invalid');
-      const cleanPath = baseUrl.pathname.split('/').filter(Boolean).join('/');
-      baseUrl.pathname = `/${cleanPath}`;
-      if (!baseUrl.pathname.endsWith('/chat/completions')) baseUrl.pathname = `${baseUrl.pathname === '/' ? '' : baseUrl.pathname}/chat/completions`;
-      chatCompletionsUrl = baseUrl.toString();
-    } catch {
-      res.status(400).json({ error: 'Provider Base URL must be a public HTTPS OpenAI-compatible endpoint.' });
-      return;
-    }
-  }
-
-  const bodyKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
-  const providerHost = new URL(chatCompletionsUrl).hostname;
-  const apiKey = headerKey || bodyKey || (providerHost === 'integrate.api.nvidia.com' ? envKey : '');
-  if (!apiKey) {
-    res.status(401).json({ error: 'Add this provider’s API key to the model, or use NVIDIA NIM with a server key.' });
-    return;
-  }
+  const chatCompletionsUrl = NVIDIA_CHAT_COMPLETIONS_URL;
 
   if (mode === 'enhance') {
     const rawPrompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
@@ -152,8 +132,9 @@ app.post('/api/generate', async (req, res) => {
         } catch {
           if (errText.trim()) message = errText.slice(0, 300);
         }
-        if (upstream.status === 401 || upstream.status === 403) {
-          message = 'Invalid NVIDIA NIM API key. Please check your key in Settings.';
+        if (upstream.status === 429) {
+          res.status(429).json({ error: RATE_LIMIT_MESSAGE });
+          return;
         }
         res.status(upstream.status).json({ error: message });
         return;
@@ -218,10 +199,9 @@ app.post('/api/generate', async (req, res) => {
         }
       }
 
-      if (upstream.status === 401 || upstream.status === 403) {
-        message = 'Invalid NVIDIA NIM API key. Please check your key in Settings.';
-      } else if (upstream.status === 429) {
-        message = 'NVIDIA NIM rate limit reached. Wait a moment and try again.';
+      if (upstream.status === 429) {
+        res.status(429).json({ error: RATE_LIMIT_MESSAGE });
+        return;
       } else if (upstream.status === 404) {
         message = `Model "${model}" was not found on NVIDIA NIM. Verify the model ID.`;
       }

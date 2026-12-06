@@ -5,7 +5,6 @@ import type { AppSettings } from '../types/builder';
 interface SettingsModalProps {
   isOpen: boolean;
   settings: AppSettings;
-  hasServerNimFallback: boolean;
   onClose: () => void;
   onSave: (next: AppSettings) => void;
 }
@@ -13,20 +12,14 @@ interface SettingsModalProps {
 export function SettingsModal({
   isOpen,
   settings,
-  hasServerNimFallback,
   onClose,
   onSave,
 }: SettingsModalProps) {
-  const [nvidiaApiKey, setNvidiaApiKey] = useState(settings.nvidiaApiKey);
   const [githubToken, setGithubToken] = useState(settings.githubToken);
-  const [showNimKey, setShowNimKey] = useState(false);
   const [showGhToken, setShowGhToken] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      setNvidiaApiKey(settings.nvidiaApiKey);
-      setGithubToken(settings.githubToken);
-    }
+    if (isOpen) setGithubToken(settings.githubToken);
   }, [isOpen, settings]);
 
   useEffect(() => {
@@ -56,7 +49,7 @@ export function SettingsModal({
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-emerald-400" />
             <h2 id="settings-modal-title" className="text-sm font-semibold text-zinc-100">
-              API Keys & Integrations
+              GitHub Integration
             </h2>
           </div>
           <button
@@ -72,60 +65,13 @@ export function SettingsModal({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            onSave({
-              nvidiaApiKey: nvidiaApiKey.trim(),
-              githubToken: githubToken.trim(),
-            });
+            onSave({ githubToken: githubToken.trim() });
             onClose();
           }}
           className="space-y-5 p-5"
         >
-          {/* NVIDIA NIM Key */}
-          <div>
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor="nvidia-api-key-input"
-                className="text-xs font-medium text-zinc-200"
-              >
-                NVIDIA NIM API Key
-              </label>
-              <a
-                href="https://build.nvidia.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400 hover:text-emerald-300"
-              >
-                <span>Get free key</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
-            <div className="relative mt-1.5">
-              <input
-                id="nvidia-api-key-input"
-                type={showNimKey ? 'text' : 'password'}
-                value={nvidiaApiKey}
-                onChange={(e) => setNvidiaApiKey(e.target.value)}
-                placeholder="nvapi-..."
-                className="h-9 w-full rounded-lg border border-zinc-700 bg-[#09090b] pl-3 pr-9 font-mono text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-emerald-500"
-              />
-              <button
-                type="button"
-                onClick={() => setShowNimKey((v) => !v)}
-                aria-label={showNimKey ? 'Hide NVIDIA API key' : 'Show NVIDIA API key'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200"
-              >
-                {showNimKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </button>
-            </div>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-400">
-              Stored locally in your browser and sent only via request header to{' '}
-              <code className="text-zinc-300">/api/generate</code>.
-              {hasServerNimFallback && <span className="mt-2 block rounded-md border border-emerald-800 bg-emerald-950/60 p-2.5"><span className="inline-flex rounded-full border border-emerald-700 bg-emerald-900/70 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">Server API Key Active</span><span className="mt-2 block text-emerald-200">Your Vercel NVIDIA NIM key is connected. Only paste a key below if you want to override it.</span></span>}
-            </p>
-          </div>
-
           {/* GitHub PAT */}
-          <div className="border-t border-zinc-800 pt-4">
+          <div>
             <div className="flex items-center justify-between">
               <label
                 htmlFor="github-token-input"

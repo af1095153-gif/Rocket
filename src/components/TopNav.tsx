@@ -25,7 +25,6 @@ interface TopNavProps {
   onDeleteProject: (id: string) => void;
   onSelectModel: (model: string) => void;
   customModels: NimModelOption[];
-  hasServerNimFallback: boolean;
   onAddCustomModel: (model: NimModelOption, previousId?: string) => void;
   onDeleteCustomModel: (id: string) => void;
   onOpenHistory: () => void;
@@ -45,7 +44,6 @@ export function TopNav({
   onDeleteProject,
   onSelectModel,
   customModels,
-  hasServerNimFallback,
   onAddCustomModel,
   onDeleteCustomModel,
   onOpenHistory,
@@ -261,7 +259,6 @@ export function TopNav({
                 ))}
               </div>
               <div className="mt-1 border-t border-zinc-800 pt-1.5">
-                {hasServerNimFallback && <div className="mb-1.5 rounded-md bg-emerald-950/60 px-2 py-1.5 text-[11px] text-emerald-300">Server API Key Active</div>}
                 <button type="button" onClick={() => { setModelBeingEdited(null); setModelOpen(false); setAddModelOpen(true); }} className="w-full rounded-md bg-emerald-500 px-2.5 py-2.5 text-left text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-400">+ Add Model</button>
               </div>
             </div>

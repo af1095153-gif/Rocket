@@ -66,8 +66,6 @@ export interface NimModelOption {
   label: string;
   tag: string;
   supportsVision?: boolean;
-  baseUrl?: string;
-  apiKey?: string;
   isCustom?: boolean;
 }
 
@@ -93,12 +91,21 @@ export const NIM_MODELS: NimModelOption[] = [
     tag: 'Vision + Coding',
     supportsVision: true,
   },
+  {
+    id: 'deepseek-ai/deepseek-r1',
+    label: 'DeepSeek R1',
+    tag: 'Reasoning',
+  },
+  {
+    id: 'qwen/qwen2.5-coder-32b-instruct',
+    label: 'Qwen 2.5 Coder 32B',
+    tag: 'Code generation',
+  },
 ];
 
 export const VISION_MODEL_ID = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
 
 export interface AppSettings {
-  nvidiaApiKey: string;
   githubToken: string;
 }
 
