@@ -10,17 +10,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const NVIDIA_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const DEFAULT_MODEL = 'moonshotai/kimi-k3.1-pro';
 const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
-
-app.get('/api/health', (_req, res) => {
-  res.json({
-    ok: true,
-    hasEnvNimKey: Boolean(process.env.NVIDIA_NIM_API_KEY?.trim()),
-  });
-});
 
 interface IncomingMessage {
   role: 'user' | 'assistant';
@@ -83,8 +77,13 @@ function sanitizeFiles(rawFiles: unknown): Record<string, string> | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+app.get('/api/status', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ hasServerKey: Boolean(process.env.NVIDIA_NIM_API_KEY?.trim()) });
+});
+
 app.post('/api/generate', async (req, res) => {
-  const headerKey = req.header('x-nvidia-api-key')?.trim();
+  const headerKey = req.header('x-custom-api-key')?.trim() || req.header('x-nvidia-api-key')?.trim();
   const envKey = process.env.NVIDIA_NIM_API_KEY?.trim();
   const apiKey = headerKey || envKey;
 
@@ -97,11 +96,26 @@ app.post('/api/generate', async (req, res) => {
 
   const body = req.body ?? {};
   const mode = body.mode === 'enhance' ? 'enhance' : 'generate';
-  const model = typeof body.model === 'string' ? body.model.trim() : '';
+  const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : DEFAULT_MODEL;
 
-  if (!model || model.length > 160 || !/^[a-zA-Z0-9._:/-]+$/.test(model)) {
-    res.status(400).json({ error: 'Invalid or missing model ID.' });
+  if (model.length > 160 || !/^[a-zA-Z0-9._:/-]+$/.test(model)) {
+    res.status(400).json({ error: 'Model ID not found. Check the exact ID and provider prefix, such as moonshotai/kimi-k3.1-pro.' });
     return;
+  }
+
+  let chatCompletionsUrl = NVIDIA_CHAT_COMPLETIONS_URL;
+  if (typeof body.baseUrl === 'string' && body.baseUrl.trim()) {
+    try {
+      const baseUrl = new URL(body.baseUrl.trim());
+      if (baseUrl.protocol !== 'https:' || baseUrl.username || baseUrl.password || /^(localhost|127\.|10\.|192\.168\.|169\.254\.)/i.test(baseUrl.hostname) || /^172\.(1[6-9]|2[0-9]|3[01])\./.test(baseUrl.hostname)) throw new Error('invalid');
+      const cleanPath = baseUrl.pathname.split('/').filter(Boolean).join('/');
+      baseUrl.pathname = `/${cleanPath}`;
+      if (!baseUrl.pathname.endsWith('/chat/completions')) baseUrl.pathname = `${baseUrl.pathname === '/' ? '' : baseUrl.pathname}/chat/completions`;
+      chatCompletionsUrl = baseUrl.toString();
+    } catch {
+      res.status(400).json({ error: 'Provider Base URL must be a public HTTPS OpenAI-compatible endpoint.' });
+      return;
+    }
   }
 
   if (mode === 'enhance') {
@@ -112,7 +126,7 @@ app.post('/api/generate', async (req, res) => {
     }
 
     try {
-      const upstream = await fetch(NVIDIA_CHAT_COMPLETIONS_URL, {
+      const upstream = await fetch(chatCompletionsUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -175,7 +189,7 @@ app.post('/api/generate', async (req, res) => {
   });
 
   try {
-    const upstream = await fetch(NVIDIA_CHAT_COMPLETIONS_URL, {
+    const upstream = await fetch(chatCompletionsUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -185,9 +199,9 @@ app.post('/api/generate', async (req, res) => {
       body: JSON.stringify({
         model,
         messages: nimMessages,
-        temperature: 0.4,
-        top_p: 0.9,
-        max_tokens: 8192,
+          temperature: 1.0,
+          top_p: 0.95,
+          max_tokens: 16384,
         stream: true,
       }),
       signal: abortController.signal,

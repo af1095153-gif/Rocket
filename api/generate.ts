@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { SelectedElementInfo } from '../src/types/builder.js';
 import { buildNimMessages, ENHANCE_PROMPT_SYSTEM } from '../src/utils/nimPrompt.js';
 
-const NVIDIA_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const DEFAULT_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const DEFAULT_MODEL = 'moonshotai/kimi-k3.1-pro';
 const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 interface VercelRequest extends IncomingMessage {
@@ -33,10 +34,12 @@ export default async function handler(req: VercelRequest, res: ServerResponse) {
     return;
   }
 
-  const rawHeader = req.headers['x-nvidia-api-key'];
-  const headerKey = (Array.isArray(rawHeader) ? rawHeader[0] : rawHeader)?.trim();
+  const customHeader = req.headers['x-custom-api-key'];
+  const legacyHeader = req.headers['x-nvidia-api-key'];
+  const headerKey = (Array.isArray(customHeader) ? customHeader[0] : customHeader)?.trim();
+  const legacyKey = (Array.isArray(legacyHeader) ? legacyHeader[0] : legacyHeader)?.trim();
   const envKey = process.env.NVIDIA_NIM_API_KEY?.trim();
-  const apiKey = headerKey || envKey;
+  const apiKey = headerKey || legacyKey || envKey;
 
   if (!apiKey) {
     sendJson(res, 401, {
@@ -54,11 +57,27 @@ export default async function handler(req: VercelRequest, res: ServerResponse) {
   }
 
   const mode = body.mode === 'enhance' ? 'enhance' : 'generate';
-  const model = typeof body.model === 'string' ? body.model.trim() : '';
+  const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : DEFAULT_MODEL;
 
-  if (!model || model.length > 160 || !/^[a-zA-Z0-9._:/-]+$/.test(model)) {
-    sendJson(res, 400, { error: 'Invalid or missing model ID.' });
+  if (model.length > 160 || !/^[a-zA-Z0-9._:/-]+$/.test(model)) {
+    sendJson(res, 400, { error: 'Invalid model ID. Include the provider prefix, for example moonshotai/kimi-k3.1-pro.' });
     return;
+  }
+
+  let chatCompletionsUrl = DEFAULT_CHAT_COMPLETIONS_URL;
+  if (typeof body.baseUrl === 'string' && body.baseUrl.trim()) {
+    try {
+      const baseUrl = new URL(body.baseUrl.trim());
+      if (baseUrl.protocol !== 'https:' || baseUrl.username || baseUrl.password || /^(localhost|127\.|10\.|192\.168\.|169\.254\.)/i.test(baseUrl.hostname) || /^172\.(1[6-9]|2[0-9]|3[01])\./.test(baseUrl.hostname)) {
+        throw new Error('Use a public HTTPS provider URL.');
+      }
+      chatCompletionsUrl = baseUrl.pathname.replace(/\/$/, '').endsWith('/chat/completions')
+        ? baseUrl.toString()
+        : `${baseUrl.toString().replace(/\/$/, '')}/chat/completions`;
+    } catch {
+      sendJson(res, 400, { error: 'Invalid provider base URL. Use a public HTTPS OpenAI-compatible endpoint.' });
+      return;
+    }
   }
 
   if (mode === 'enhance') {
@@ -69,7 +88,7 @@ export default async function handler(req: VercelRequest, res: ServerResponse) {
     }
 
     try {
-      const upstream = await fetch(NVIDIA_CHAT_COMPLETIONS_URL, {
+      const upstream = await fetch(chatCompletionsUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -161,7 +180,7 @@ export default async function handler(req: VercelRequest, res: ServerResponse) {
   const nimMessages = buildNimMessages(sanitizedMessages, currentFiles);
 
   try {
-    const upstream = await fetch(NVIDIA_CHAT_COMPLETIONS_URL, {
+    const upstream = await fetch(chatCompletionsUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -171,9 +190,9 @@ export default async function handler(req: VercelRequest, res: ServerResponse) {
       body: JSON.stringify({
         model,
         messages: nimMessages,
-        temperature: 0.4,
-        top_p: 0.9,
-        max_tokens: 8192,
+        temperature: 1.0,
+        top_p: 0.95,
+        max_tokens: 16384,
         stream: true,
       }),
     });

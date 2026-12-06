@@ -66,27 +66,30 @@ export interface NimModelOption {
   label: string;
   tag: string;
   supportsVision?: boolean;
+  baseUrl?: string;
+  apiKey?: string;
+  isCustom?: boolean;
 }
 
 export const NIM_MODELS: NimModelOption[] = [
   {
-    id: 'minimaxai/minimax-m3.1-flash',
-    label: 'MiniMax M3.1 Flash',
-    tag: 'Fast Agentic Coding',
-  },
-  {
     id: 'moonshotai/kimi-k3.1-pro',
     label: 'Kimi K3.1 Pro',
-    tag: 'Complex Multi-Page Coding',
+    tag: 'Best for full websites & screenshots',
+  },
+  {
+    id: 'minimaxai/minimax-m3.1-flash',
+    label: 'MiniMax M3.1 Flash',
+    tag: 'Fast coding',
   },
   {
     id: 'mistralai/mistral-large-4',
     label: 'Mistral Large 4',
-    tag: 'Reasoning & Architecture',
+    tag: 'General reasoning',
   },
   {
     id: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-    label: 'Nemotron 3.5 Super VL 120B',
+    label: 'Nemotron 3.5 Super VL',
     tag: 'Vision + Coding',
     supportsVision: true,
   },
