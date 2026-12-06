@@ -120,7 +120,7 @@ export function SettingsModal({
             <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-400">
               Stored locally in your browser and sent only via request header to{' '}
               <code className="text-zinc-300">/api/generate</code>.
-              {hasServerNimFallback && ' Server environment fallback is also configured.'}
+              {hasServerNimFallback && <span className="mt-2 block rounded-md border border-emerald-800 bg-emerald-950/60 p-2.5 text-emerald-200">Default NVIDIA NIM key is already connected via Vercel. You only need to paste a key here if you want to override it.</span>}
             </p>
           </div>
 

@@ -13,6 +13,7 @@ import {
   type AppSettings,
   type ChatMessage,
   type DesignThemeConfig,
+  type NimModelOption,
   type Project,
   type ProjectVersion,
   type SelectedElementInfo,
@@ -43,6 +44,13 @@ import {
   saveProjectVersionToIdb,
 } from './utils/storage';
 
+function userFriendlyProviderError(status: number, details?: string) {
+  if (status === 401 || status === 403) return 'Your API key was rejected. Check the key in Settings or the key saved for this model.';
+  if (status === 404) return 'Model ID not found. Check that you included the provider prefix, such as "moonshotai/kimi-k3.1-pro".';
+  if (status === 429) return 'The provider is rate-limiting requests. Wait a moment, then try again.';
+  return details || `The model provider request failed (HTTP ${status}).`;
+}
+
 export default function App() {
   const [projects, setProjects] = useState<Project[]>(() => [createNewProject()]);
   const [activeProjectId, setActiveProjectId] = useState<string>('');
@@ -51,7 +59,12 @@ export default function App() {
   const [versions, setVersions] = useState<ProjectVersion[]>([]);
   const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());
   const [hasServerNimFallback, setHasServerNimFallback] = useState(false);
-
+  const [customModels, setCustomModels] = useState<NimModelOption[]>(() => {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem('rocket-custom-models') || '[]');
+      return Array.isArray(stored) ? stored.filter((item): item is NimModelOption => item && item.isCustom && typeof item.id === 'string' && typeof item.label === 'string') : [];
+    } catch { return []; }
+  });
   const [promptValue, setPromptValue] = useState('');
   const [attachedImage, setAttachedImage] = useState<string | null>(null);
   const [selectedElement, setSelectedElement] = useState<SelectedElementInfo | null>(null);
@@ -122,11 +135,11 @@ export default function App() {
   }, [activeProject?.id, hydrated]);
 
   useEffect(() => {
-    fetch('/api/health')
+    fetch('/api/status')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data && typeof data.hasEnvNimKey === 'boolean') {
-          setHasServerNimFallback(data.hasEnvNimKey);
+        if (data && typeof data.hasServerKey === 'boolean') {
+          setHasServerNimFallback(data.hasServerKey);
         }
       })
       .catch(() => {});
@@ -208,11 +221,23 @@ export default function App() {
   };
 
   const handleSelectModel = (model: string) => {
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === activeProject.id ? { ...p, model, updatedAt: Date.now() } : p
-      )
-    );
+    setProjects((prev) => prev.map((p) => p.id === activeProject.id ? { ...p, model, updatedAt: Date.now() } : p));
+  };
+
+  const handleAddCustomModel = (model: NimModelOption) => {
+    const next = [...customModels.filter((item) => item.id !== model.id), model];
+    setCustomModels(next);
+    localStorage.setItem('rocket-custom-models', JSON.stringify(next));
+    handleSelectModel(model.id);
+    notify('success', `${model.label} was added to your model list.`);
+  };
+
+  const handleDeleteCustomModel = (id: string) => {
+    const next = customModels.filter((model) => model.id !== id);
+    setCustomModels(next);
+    localStorage.setItem('rocket-custom-models', JSON.stringify(next));
+    if (activeProject.model === id) handleSelectModel(NIM_MODELS[0].id);
+    notify('info', 'Custom model removed.');
   };
 
   const handleFileChange = (filename: string, value: string) => {
@@ -313,7 +338,7 @@ export default function App() {
   const handleAttachImage = (dataUrl: string | null) => {
     setAttachedImage(dataUrl);
     if (dataUrl) {
-      const currentIsVision = NIM_MODELS.find((m) => m.id === activeProject.model)?.supportsVision;
+      const currentIsVision = [...NIM_MODELS, ...customModels].find((m) => m.id === activeProject.model)?.supportsVision;
       if (!currentIsVision && activeProject.model !== VISION_MODEL_ID) {
         handleSelectModel(VISION_MODEL_ID);
         notify('info', 'Switched to Nemotron 3.5 Super VL 120B for Screenshot-to-Code.');
@@ -334,21 +359,22 @@ export default function App() {
     setIsEnhancing(true);
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (settings.nvidiaApiKey.trim()) {
-        headers['x-nvidia-api-key'] = settings.nvidiaApiKey.trim();
-      }
+      const selectedModel = [...NIM_MODELS, ...customModels].find((model) => model.id === activeProject.model);
+      const requestKey = selectedModel?.apiKey?.trim() || settings.nvidiaApiKey.trim();
+      if (requestKey) headers['x-custom-api-key'] = requestKey;
       const res = await fetch('/api/generate', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           mode: 'enhance',
           model: activeProject.model,
+          baseUrl: selectedModel?.baseUrl,
           prompt: raw,
         }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error(data?.error || `Enhance failed (HTTP ${res.status}).`);
+        throw new Error(userFriendlyProviderError(res.status, data?.error));
       }
       if (typeof data?.enhancedPrompt === 'string' && data.enhancedPrompt.trim()) {
         setPromptValue(data.enhancedPrompt.trim());
@@ -380,7 +406,7 @@ export default function App() {
     const imageToSend = promptOverride ? undefined : attachedImage || undefined;
     const elementToSend = promptOverride ? undefined : selectedElement || undefined;
     const modelToUse =
-      imageToSend && !NIM_MODELS.find((m) => m.id === activeProject.model)?.supportsVision
+      imageToSend && ![...NIM_MODELS, ...customModels].find((m) => m.id === activeProject.model)?.supportsVision
         ? VISION_MODEL_ID
         : activeProject.model;
 
@@ -438,12 +464,10 @@ export default function App() {
     let sseRemainder = '';
 
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (settings.nvidiaApiKey.trim()) {
-        headers['x-nvidia-api-key'] = settings.nvidiaApiKey.trim();
-      }
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const selectedModel = [...NIM_MODELS, ...customModels].find((model) => model.id === modelToUse);
+      const requestKey = selectedModel?.apiKey?.trim() || settings.nvidiaApiKey.trim();
+      if (requestKey) headers['x-custom-api-key'] = requestKey;
 
       const res = await fetch('/api/generate', {
         method: 'POST',
@@ -451,6 +475,7 @@ export default function App() {
         body: JSON.stringify({
           mode: 'generate',
           model: modelToUse,
+          baseUrl: selectedModel?.baseUrl,
           messages: conversationHistory,
           currentFiles: baseFiles,
         }),
@@ -459,7 +484,7 @@ export default function App() {
 
       if (!res.ok) {
         const errData = await res.json().catch(() => null);
-        throw new Error(errData?.error || `Generation failed (HTTP ${res.status}).`);
+        throw new Error(userFriendlyProviderError(res.status, errData?.error));
       }
 
       if (!res.body) {
@@ -619,8 +644,12 @@ export default function App() {
         onDuplicateProject={handleDuplicateProject}
         onRenameProject={handleRenameProject}
         onDeleteProject={handleDeleteProject}
-        onSelectModel={handleSelectModel}
-        onOpenHistory={() => setHistoryOpen(true)}
+  onSelectModel={handleSelectModel}
+  customModels={customModels}
+  hasServerNimFallback={hasServerNimFallback}
+  onAddCustomModel={handleAddCustomModel}
+  onDeleteCustomModel={handleDeleteCustomModel}
+  onOpenHistory={() => setHistoryOpen(true)}
         onExportZip={handleExportZip}
         onOpenGitHubModal={() => setGithubModalOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
