@@ -45,10 +45,20 @@ import {
 } from './utils/storage';
 
 function userFriendlyProviderError(status: number, details?: string) {
-  if (status === 401 || status === 403) return 'Your API key was rejected. Check the key in Settings or the key saved for this model.';
+  if (status === 401 || status === 403) return 'Your API key was rejected or is missing. Check Settings for NVIDIA NIM, or edit this model to update its provider key.';
   if (status === 404) return 'Model ID not found. Check that you included the provider prefix, such as "moonshotai/kimi-k3.1-pro".';
   if (status === 429) return 'The provider is rate-limiting requests. Wait a moment, then try again.';
+  if (status >= 500) return 'The model provider had a server error. Try again shortly or check the selected provider\'s status.';
   return details || `The model provider request failed (HTTP ${status}).`;
+}
+
+function usesNvidiaEndpoint(baseUrl?: string) {
+  if (!baseUrl) return true;
+  try {
+    return new URL(baseUrl).hostname === 'integrate.api.nvidia.com';
+  } catch {
+    return false;
+  }
 }
 
 export default function App() {
@@ -224,10 +234,17 @@ export default function App() {
     setProjects((prev) => prev.map((p) => p.id === activeProject.id ? { ...p, model, updatedAt: Date.now() } : p));
   };
 
-  const handleAddCustomModel = (model: NimModelOption) => {
-    const next = [...customModels.filter((item) => item.id !== model.id), model];
+  const handleAddCustomModel = (model: NimModelOption, previousId?: string) => {
+    const next = [...customModels.filter((item) => item.id !== model.id && item.id !== previousId), model];
     setCustomModels(next);
     localStorage.setItem('rocket-custom-models', JSON.stringify(next));
+    if (previousId) {
+      setProjects((prev) => prev.map((project) => project.model === previousId
+        ? { ...project, model: model.id, updatedAt: Date.now() }
+        : project));
+      notify('success', `${model.label} was updated.`);
+      return;
+    }
     handleSelectModel(model.id);
     notify('success', `${model.label} was added to your model list.`);
   };
@@ -360,7 +377,7 @@ export default function App() {
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       const selectedModel = [...NIM_MODELS, ...customModels].find((model) => model.id === activeProject.model);
-      const requestKey = selectedModel?.apiKey?.trim() || settings.nvidiaApiKey.trim();
+      const requestKey = selectedModel?.apiKey?.trim() || (usesNvidiaEndpoint(selectedModel?.baseUrl) ? settings.nvidiaApiKey.trim() : '');
       if (requestKey) headers['x-custom-api-key'] = requestKey;
       const res = await fetch('/api/generate', {
         method: 'POST',
@@ -466,7 +483,7 @@ export default function App() {
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       const selectedModel = [...NIM_MODELS, ...customModels].find((model) => model.id === modelToUse);
-      const requestKey = selectedModel?.apiKey?.trim() || settings.nvidiaApiKey.trim();
+      const requestKey = selectedModel?.apiKey?.trim() || (usesNvidiaEndpoint(selectedModel?.baseUrl) ? settings.nvidiaApiKey.trim() : '');
       if (requestKey) headers['x-custom-api-key'] = requestKey;
 
       const res = await fetch('/api/generate', {
