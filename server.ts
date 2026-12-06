@@ -85,15 +85,6 @@ app.get('/api/status', (_req, res) => {
 app.post('/api/generate', async (req, res) => {
   const headerKey = req.header('x-custom-api-key')?.trim() || req.header('x-nvidia-api-key')?.trim();
   const envKey = process.env.NVIDIA_NIM_API_KEY?.trim();
-  const apiKey = headerKey || envKey;
-
-  if (!apiKey) {
-    res.status(401).json({
-      error: 'Missing NVIDIA NIM API key. Add your free key in Settings or set NVIDIA_NIM_API_KEY.',
-    });
-    return;
-  }
-
   const body = req.body ?? {};
   const mode = body.mode === 'enhance' ? 'enhance' : 'generate';
   const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : DEFAULT_MODEL;
@@ -116,6 +107,14 @@ app.post('/api/generate', async (req, res) => {
       res.status(400).json({ error: 'Provider Base URL must be a public HTTPS OpenAI-compatible endpoint.' });
       return;
     }
+  }
+
+  const bodyKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+  const providerHost = new URL(chatCompletionsUrl).hostname;
+  const apiKey = headerKey || bodyKey || (providerHost === 'integrate.api.nvidia.com' ? envKey : '');
+  if (!apiKey) {
+    res.status(401).json({ error: 'Add this provider’s API key to the model, or use NVIDIA NIM with a server key.' });
+    return;
   }
 
   if (mode === 'enhance') {

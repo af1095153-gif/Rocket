@@ -26,7 +26,7 @@ interface TopNavProps {
   onSelectModel: (model: string) => void;
   customModels: NimModelOption[];
   hasServerNimFallback: boolean;
-  onAddCustomModel: (model: NimModelOption) => void;
+  onAddCustomModel: (model: NimModelOption, previousId?: string) => void;
   onDeleteCustomModel: (id: string) => void;
   onOpenHistory: () => void;
   onExportZip: () => void;
@@ -58,6 +58,7 @@ export function TopNav({
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [addModelOpen, setAddModelOpen] = useState(false);
+  const [modelBeingEdited, setModelBeingEdited] = useState<NimModelOption | null>(null);
 
   const switcherRef = useRef<HTMLDivElement>(null);
   const modelRef = useRef<HTMLDivElement>(null);
@@ -250,13 +251,18 @@ export function TopNav({
                       <div className="flex items-center justify-between gap-2 text-xs font-medium"><span className="truncate">{model.label}</span><span className="shrink-0 text-[11px] text-zinc-400">{model.tag}</span></div>
                       <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500">{model.id}</p>
                     </button>
-                    {model.isCustom && <button type="button" aria-label={`Delete ${model.label}`} onClick={() => onDeleteCustomModel(model.id)} className="rounded p-2 text-zinc-500 hover:bg-red-950/60 hover:text-red-300"><Trash2 className="h-3.5 w-3.5" /></button>}
+                    {model.isCustom && (
+                      <>
+                        <button type="button" aria-label={`Edit ${model.label}`} title={`Edit ${model.label}`} onClick={() => { setModelBeingEdited(model); setModelOpen(false); setAddModelOpen(true); }} className="rounded p-2 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"><Pencil className="h-3.5 w-3.5" /></button>
+                        <button type="button" aria-label={`Delete ${model.label}`} title={`Delete ${model.label}`} onClick={() => onDeleteCustomModel(model.id)} className="rounded p-2 text-zinc-500 hover:bg-red-950/60 hover:text-red-300"><Trash2 className="h-3.5 w-3.5" /></button>
+                      </>
+                    )}
                   </div>
                 ))}
               </div>
               <div className="mt-1 border-t border-zinc-800 pt-1.5">
                 {hasServerNimFallback && <div className="mb-1.5 rounded-md bg-emerald-950/60 px-2 py-1.5 text-[11px] text-emerald-300">Server API Key Active</div>}
-                <button type="button" onClick={() => { setModelOpen(false); setAddModelOpen(true); }} className="w-full rounded-md px-2.5 py-2 text-left text-xs font-medium text-emerald-300 transition-colors hover:bg-zinc-800/80">+ Add Custom Model</button>
+                <button type="button" onClick={() => { setModelBeingEdited(null); setModelOpen(false); setAddModelOpen(true); }} className="w-full rounded-md bg-emerald-500 px-2.5 py-2.5 text-left text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-400">+ Add Model</button>
               </div>
             </div>
           )}
@@ -309,7 +315,7 @@ export function TopNav({
           <span className="hidden xl:inline">Settings</span>
         </button>
       </div>
-      <AddCustomModelModal isOpen={addModelOpen} onClose={() => setAddModelOpen(false)} onSave={onAddCustomModel} />
+      <AddCustomModelModal isOpen={addModelOpen} model={modelBeingEdited} onClose={() => { setAddModelOpen(false); setModelBeingEdited(null); }} onSave={onAddCustomModel} />
     </header>
   );
 }
