@@ -22,14 +22,12 @@ interface ChatPanelProps {
   selectedElement: SelectedElementInfo | null;
   isGenerating: boolean;
   isEnhancing: boolean;
-  hasApiKey: boolean;
   onPromptChange: (value: string) => void;
   onAttachImage: (dataUrl: string | null) => void;
   onClearSelectedElement: () => void;
   onEnhancePrompt: () => void;
   onSubmitPrompt: (promptOverride?: string) => void;
   onStopGenerating: () => void;
-  onOpenSettings: () => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -40,14 +38,12 @@ export function ChatPanel({
   selectedElement,
   isGenerating,
   isEnhancing,
-  hasApiKey,
   onPromptChange,
   onAttachImage,
   onClearSelectedElement,
   onEnhancePrompt,
   onSubmitPrompt,
   onStopGenerating,
-  onOpenSettings,
   onNotify,
 }: ChatPanelProps) {
   const scrollEndRef = useRef<HTMLDivElement>(null);
@@ -115,21 +111,6 @@ export function ChatPanel({
                 Describe a site, paste a reference screenshot, or toggle Select Element in the preview to target any component directly.
               </p>
 
-              {!hasApiKey && (
-                <div className="mt-4 rounded-lg border border-zinc-800 bg-[#111113] p-3 text-xs text-zinc-300">
-                  <p className="leading-relaxed">
-                    Add your free NVIDIA NIM key in{' '}
-                    <button
-                      type="button"
-                      onClick={onOpenSettings}
-                      className="font-medium text-emerald-400 underline underline-offset-2 hover:text-emerald-300"
-                    >
-                      Settings
-                    </button>{' '}
-                    to unlock AI generation, prompt enhancement, and screenshot-to-code.
-                  </p>
-                </div>
-              )}
             </div>
 
             <div>
@@ -306,7 +287,7 @@ export function ChatPanel({
             onChange={(e) => onPromptChange(e.target.value)}
             onPaste={handlePaste}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                 e.preventDefault();
                 if (!isGenerating && promptValue.trim()) {
                   onSubmitPrompt();

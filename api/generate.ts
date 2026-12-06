@@ -3,8 +3,10 @@ import { buildNimMessages, ENHANCE_PROMPT_SYSTEM } from '../src/utils/nimPrompt.
 
 export const config = { runtime: 'edge' };
 
-const DEFAULT_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const NVIDIA_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
 const DEFAULT_MODEL = 'moonshotai/kimi-k3.1-pro';
+const SERVICE_UNAVAILABLE_MESSAGE = 'Service is temporarily unavailable. Please try again later.';
+const RATE_LIMIT_MESSAGE = 'High traffic right now—please wait a few seconds and try again.';
 const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 interface IncomingMessage {
@@ -19,24 +21,6 @@ function json(payload: unknown, status = 200) {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
   });
-}
-
-function getProviderUrl(value: unknown): string | null {
-  if (typeof value !== 'string' || !value.trim()) return DEFAULT_CHAT_COMPLETIONS_URL;
-  try {
-    const url = new URL(value.trim());
-    const host = url.hostname.toLowerCase();
-    const localHost = host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '[::1]' ||
-      /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host) || host === '0.0.0.0';
-    if (url.protocol !== 'https:' || url.username || url.password || localHost) return null;
-    if (!url.pathname.replace(/\/$/, '').endsWith('/chat/completions')) {
-      url.pathname = `${url.pathname.replace(/\/$/, '')}/chat/completions`;
-    }
-    return url.toString();
-  } catch {
-    return null;
-  }
 }
 
 function sanitizeMessages(rawMessages: unknown[]): IncomingMessage[] {
@@ -126,6 +110,9 @@ async function streamWebsiteContent(upstream: Response): Promise<Response> {
 export default async function handler(request: Request): Promise<Response> {
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
 
+  const apiKey = process.env.NVIDIA_NIM_API_KEY?.trim();
+  if (!apiKey) return json({ error: SERVICE_UNAVAILABLE_MESSAGE }, 503);
+
   let body: Record<string, unknown>;
   try {
     body = await request.json() as Record<string, unknown>;
@@ -133,23 +120,11 @@ export default async function handler(request: Request): Promise<Response> {
     return json({ error: 'Invalid JSON request body.' }, 400);
   }
 
-  const customHeaderKey = request.headers.get('x-custom-api-key')?.trim();
-  const customBodyKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
-  const suppliedKey = customHeaderKey || customBodyKey;
-
   const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : DEFAULT_MODEL;
   if (model.length > 160 || !/^[a-zA-Z0-9._:/-]+$/.test(model)) {
     return json({ error: 'Invalid model ID. Include its provider prefix, such as moonshotai/kimi-k3.1-pro.' }, 400);
   }
-  const providerUrl = getProviderUrl(body.baseUrl);
-  if (!providerUrl) return json({ error: 'Invalid provider Base URL. Use a public HTTPS OpenAI-compatible endpoint.' }, 400);
-
-  const providerHost = new URL(providerUrl).hostname;
-  const serverKey = providerHost === 'integrate.api.nvidia.com' ? process.env.NVIDIA_NIM_API_KEY?.trim() : '';
-  const apiKey = suppliedKey || serverKey;
-  if (!apiKey) {
-    return json({ error: suppliedKey ? 'API key is missing for the selected provider.' : 'Add this provider’s API key to the model, or use NVIDIA NIM with a server key.' }, 401);
-  }
+  const providerUrl = NVIDIA_CHAT_COMPLETIONS_URL;
 
   const mode = body.mode === 'enhance' ? 'enhance' : 'generate';
   if (mode === 'enhance') {
@@ -168,6 +143,7 @@ export default async function handler(request: Request): Promise<Response> {
           const parsed = JSON.parse(errorText);
           message = parsed?.detail || parsed?.error?.message || parsed?.message || message;
         } catch { if (errorText.trim()) message = errorText.slice(0, 300); }
+        if (upstream.status === 429) return json({ error: RATE_LIMIT_MESSAGE }, 429);
         return json({ error: message }, upstream.status);
       }
       const data = await upstream.json();
@@ -194,6 +170,7 @@ export default async function handler(request: Request): Promise<Response> {
         const parsed = JSON.parse(errorText);
         message = parsed?.detail || parsed?.error?.message || parsed?.message || message;
       } catch { if (errorText.trim()) message = errorText.slice(0, 300); }
+      if (upstream.status === 429) return json({ error: RATE_LIMIT_MESSAGE }, 429);
       return json({ error: message }, upstream.status);
     }
     return streamWebsiteContent(upstream);
