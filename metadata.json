@@ -1,0 +1,6 @@
+{
+  "name": "NimForge Studio",
+  "description": "Free AI Website Builder powered by NVIDIA NIM API and GitHub Pages",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
