@@ -10,6 +10,7 @@ import {
   FileCode2,
   FilePlus2,
   Monitor,
+  Maximize2,
   Palette,
   RefreshCw,
   Smartphone,
@@ -40,7 +41,6 @@ interface WorkspacePanelProps {
   activeTab: WorkspaceTab;
   viewport: ViewportMode;
   selectElementMode: boolean;
-  onTabChange: (tab: WorkspaceTab) => void;
   onViewportChange: (viewport: ViewportMode) => void;
   onToggleSelectElement: () => void;
   onElementSelected: (info: SelectedElementInfo) => void;
@@ -82,7 +82,6 @@ export function WorkspacePanel({
   activeTab,
   viewport,
   selectElementMode,
-  onTabChange,
   onViewportChange,
   onToggleSelectElement,
   onElementSelected,
@@ -256,55 +255,18 @@ export function WorkspacePanel({
   return (
     <section className="flex h-full min-h-0 flex-col bg-[#09090b]">
       {/* Workspace Toolbar */}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-zinc-800 bg-[#111113] px-3 overflow-x-auto">
-        <div
-          role="tablist"
-          aria-label="Workspace view mode"
-          className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-[#09090b] p-0.5 shrink-0"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'preview'}
-            onClick={() => onTabChange('preview')}
-            className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'preview'
-                ? 'bg-zinc-800 text-zinc-100'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Eye className="h-3.5 w-3.5" />
-            <span>Live Preview</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'code'}
-            onClick={() => onTabChange('code')}
-            className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'code'
-                ? 'bg-zinc-800 text-zinc-100'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Code className="h-3.5 w-3.5" />
-            <span>Code Editor</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'theme'}
-            onClick={() => onTabChange('theme')}
-            className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'theme'
-                ? 'bg-zinc-800 text-zinc-100'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Palette className="h-3.5 w-3.5" />
-            <span>Design Theme</span>
-          </button>
-        </div>
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-zinc-800 bg-[#111113] px-3 overflow-x-auto">
+        {activeTab === 'preview' ? (
+          <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+            <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Preview</span>
+            <span className="text-zinc-600">/</span>
+            <span className="font-mono text-zinc-300">{activePage}</span>
+          </div>
+        ) : activeTab === 'code' ? (
+          <div className="flex items-center gap-2 text-[11px] text-zinc-400"><span className="h-1.5 w-1.5 rounded-full bg-zinc-500" /> Editor</div>
+        ) : (
+          <div className="flex items-center gap-2 text-[11px] text-zinc-400"><span className="h-1.5 w-1.5 rounded-full bg-zinc-500" /> Design system</div>
+        )}
 
         {/* Right Controls per Active Tab */}
         {activeTab === 'preview' ? (
@@ -382,26 +344,6 @@ export function WorkspacePanel({
 
             <button
               type="button"
-              onClick={() => setConsoleOpen((o) => !o)}
-              aria-expanded={consoleOpen}
-              aria-label="Toggle preview console"
-              className={`flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                errorCount > 0
-                  ? 'border-red-500/40 bg-red-500/10 text-red-300'
-                  : consoleOpen
-                    ? 'border-zinc-700 bg-zinc-800 text-zinc-100'
-                    : 'border-zinc-800 bg-[#09090b] text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <TerminalSquare className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">Console</span>
-              {consoleEntries.length > 0 && (
-                <span className="tabular-nums">({consoleEntries.length})</span>
-              )}
-            </button>
-
-            <button
-              type="button"
               onClick={() => {
                 setConsoleEntries([]);
                 setRefreshSeed((n) => n + 1);
@@ -413,6 +355,15 @@ export function WorkspacePanel({
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
 
+            <button
+              type="button"
+              onClick={() => { void iframeRef.current?.requestFullscreen?.(); }}
+              aria-label="Open preview fullscreen"
+              title="Open fullscreen"
+              className="rounded-md border border-zinc-800 bg-[#09090b] p-1.5 text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-100"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
             <a
               href={previewBlobUrl}
               target="_blank"
@@ -457,13 +408,19 @@ export function WorkspacePanel({
 
       {/* Main Workspace Body */}
       {activeTab === 'preview' ? (
-        <div className="flex flex-1 min-h-0 flex-col">
+        <div className="relative flex flex-1 min-h-0 flex-col">
           <div className="flex flex-1 min-h-0 items-stretch justify-center overflow-auto bg-[#09090b] p-2 sm:p-3">
             <div
               data-testid="preview-frame-wrapper"
               data-viewport={viewport}
-              className={`flex h-full min-h-[380px] flex-col overflow-hidden rounded-lg border border-zinc-800 bg-white shadow-2xl transition-[width] duration-200 ${viewportWidthClass}`}
+              className={`flex h-full min-h-[380px] flex-col overflow-hidden rounded-xl border border-zinc-800 bg-white shadow-2xl transition-[width] duration-200 ${viewportWidthClass}`}
             >
+              <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-zinc-200 bg-zinc-100 px-3">
+                <span className="h-2 w-2 rounded-full bg-zinc-300" />
+                <span className="h-2 w-2 rounded-full bg-zinc-300" />
+                <span className="h-2 w-2 rounded-full bg-zinc-300" />
+                <span className="ml-3 rounded-md bg-white px-3 py-1 font-mono text-[10px] text-zinc-500">{activePage}</span>
+              </div>
               <iframe
                 ref={iframeRef}
                 key={`${refreshSeed}-${activePage}`}
@@ -474,6 +431,19 @@ export function WorkspacePanel({
               />
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setConsoleOpen((open) => !open)}
+            aria-expanded={consoleOpen}
+            aria-label={errorCount > 0 ? `Open issues, ${errorCount} errors` : 'Open preview console'}
+            title={errorCount > 0 ? `${errorCount} runtime error${errorCount === 1 ? '' : 's'}` : 'Preview console'}
+            className={`absolute bottom-4 right-4 z-10 inline-flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium shadow-lg transition-colors duration-150 ${errorCount > 0 ? 'border-red-500/50 bg-red-950/90 text-red-200 shadow-red-950/20' : consoleOpen ? 'border-zinc-700 bg-zinc-900 text-zinc-100' : 'border-zinc-800 bg-[#111113]/95 text-zinc-300 hover:border-zinc-700 hover:text-zinc-50'}`}
+          >
+            {errorCount > 0 ? <AlertTriangle className="h-3.5 w-3.5" /> : <TerminalSquare className="h-3.5 w-3.5" />}
+            <span>{errorCount > 0 ? `${errorCount} issue${errorCount === 1 ? '' : 's'}` : 'Console'}</span>
+            {consoleEntries.length > 0 && <span className="font-mono text-[10px] text-zinc-400">{consoleEntries.length}</span>}
+          </button>
 
           {consoleOpen && (
             <div className="h-44 shrink-0 border-t border-zinc-800 bg-[#111113] flex flex-col">

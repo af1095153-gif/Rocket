@@ -45,11 +45,11 @@ import {
 } from './utils/storage';
 
 function userFriendlyProviderError(status: number, details?: string) {
-  if (status === 429) return 'High traffic right now—please wait a few seconds and try again.';
-  if (status === 503) return 'Service is temporarily unavailable. Please try again later.';
-  if (status === 404) return 'Model ID not found. Check that you included the provider prefix, such as "moonshotai/kimi-k3.1-pro".';
-  if (status >= 500) return 'The model provider had a server error. Try again shortly.';
-  return details || `The model provider request failed (HTTP ${status}).`;
+  if (details?.trim()) return details.trim();
+  if (status === 429) return `NVIDIA NIM rate limit reached (HTTP ${status}).`;
+  if (status === 404) return `NVIDIA NIM resource or model not found (HTTP ${status}).`;
+  if (status >= 500) return `NVIDIA NIM server error (HTTP ${status}).`;
+  return `NVIDIA NIM request failed (HTTP ${status}).`;
 }
 
 export default function App() {
@@ -101,6 +101,7 @@ export default function App() {
 
   const activeProject =
     projects.find((p) => p.id === activeProjectId) || projects[0];
+  const isLanding = activeProject.messages.length === 0;
 
   const notify = useCallback((type: ToastItem['type'], message: string) => {
     const id = createId('toast');
@@ -618,8 +619,11 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-[#09090b] text-zinc-100">
+    <div className="font-sans flex h-screen w-full flex-col overflow-hidden bg-[#09090b] text-zinc-100">
       <TopNav
+        activeTab={workspaceTab}
+        isLanding={isLanding}
+        onTabChange={setWorkspaceTab}
         projects={projects}
         activeProject={activeProject}
         versionCount={versions.length}
@@ -643,26 +647,12 @@ export default function App() {
       />
 
       {/* Mobile Pane Switcher */}
-      <div className="flex border-b border-zinc-800 bg-[#111113] px-3 py-1.5 md:hidden">
-        <div className="grid w-full grid-cols-2 gap-1 rounded-md border border-zinc-800 bg-[#09090b] p-0.5">
-          <button
-            type="button"
-            onClick={() => setMobilePane('chat')}
-            className={`rounded py-1.5 text-xs font-medium transition-colors ${
-              mobilePane === 'chat' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400'
-            }`}
-          >
-            AI Chat
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobilePane('workspace')}
-            className={`rounded py-1.5 text-xs font-medium transition-colors ${
-              mobilePane === 'workspace' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400'
-            }`}
-          >
-            Preview & Code
-          </button>
+      <div className={`flex border-b border-zinc-800 bg-[#111113] px-3 py-1.5 lg:hidden ${isLanding ? 'hidden' : ''}`}>
+        <div role="group" aria-label="Studio views" className="grid w-full grid-cols-4 gap-1 rounded-md border border-zinc-800 bg-[#09090b] p-0.5">
+          <button type="button" aria-pressed={mobilePane === 'chat'} onClick={() => setMobilePane('chat')} className={`rounded py-1.5 text-[11px] font-medium transition-colors ${mobilePane === 'chat' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400'}`}>Chat</button>
+          <button type="button" aria-pressed={mobilePane === 'workspace' && workspaceTab === 'preview'} onClick={() => { setWorkspaceTab('preview'); setMobilePane('workspace'); }} className={`rounded py-1.5 text-[11px] font-medium transition-colors ${mobilePane === 'workspace' && workspaceTab === 'preview' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400'}`}>Preview</button>
+          <button type="button" aria-pressed={mobilePane === 'workspace' && workspaceTab === 'code'} onClick={() => { setWorkspaceTab('code'); setMobilePane('workspace'); }} className={`rounded py-1.5 text-[11px] font-medium transition-colors ${mobilePane === 'workspace' && workspaceTab === 'code' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400'}`}>Code</button>
+          <button type="button" aria-pressed={mobilePane === 'workspace' && workspaceTab === 'theme'} onClick={() => { setWorkspaceTab('theme'); setMobilePane('workspace'); }} className={`rounded py-1.5 text-[11px] font-medium transition-colors ${mobilePane === 'workspace' && workspaceTab === 'theme' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400'}`}>Design</button>
         </div>
       </div>
 
@@ -673,12 +663,13 @@ export default function App() {
       >
         <div
           style={{ '--left-pane': `${leftPanePercent}%` } as React.CSSProperties}
-          className={`split-left-pane min-h-0 flex-1 border-zinc-800 md:flex-none md:border-r ${
-            mobilePane === 'chat' ? 'flex flex-col' : 'hidden md:flex md:flex-col'
-          }`}
+          className={`${isLanding ? 'flex w-full min-h-0 flex-1 flex-col' : `split-left-pane min-h-0 flex-1 border-zinc-800 md:flex-none md:border-r ${mobilePane === 'chat' ? 'flex flex-col' : 'hidden md:flex md:flex-col'}`}`}
         >
           <ChatPanel
             messages={activeProject.messages}
+            modelOptions={[...NIM_MODELS, ...customModels]}
+            selectedModel={activeProject.model}
+            onSelectModel={handleSelectModel}
             promptValue={promptValue}
             attachedImage={attachedImage}
             selectedElement={selectedElement}
@@ -700,12 +691,12 @@ export default function App() {
           aria-orientation="vertical"
           aria-label="Resize chat and workspace panels"
           onMouseDown={handleStartResize}
-          className="hidden w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-emerald-500/50 md:block"
+          className={`hidden w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-emerald-500/50 md:block ${isLanding ? '!hidden' : ''}`}
         />
 
         <div
-          className={`min-w-0 min-h-0 flex-1 flex-col ${
-            mobilePane === 'workspace' ? 'flex' : 'hidden md:flex'
+          className={`workspace-enter min-w-0 min-h-0 flex-1 flex-col ${
+            isLanding ? 'hidden' : mobilePane === 'workspace' ? 'flex' : 'hidden md:flex'
           }`}
         >
           <WorkspacePanel
@@ -714,7 +705,6 @@ export default function App() {
             activeTab={workspaceTab}
             viewport={viewport}
             selectElementMode={selectElementMode}
-            onTabChange={setWorkspaceTab}
             onViewportChange={setViewport}
             onToggleSelectElement={() => setSelectElementMode((v) => !v)}
             onElementSelected={(info) => {

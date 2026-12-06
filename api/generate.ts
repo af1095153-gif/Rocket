@@ -5,8 +5,7 @@ export const config = { runtime: 'edge' };
 
 const NVIDIA_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
 const DEFAULT_MODEL = 'moonshotai/kimi-k3.1-pro';
-const SERVICE_UNAVAILABLE_MESSAGE = 'Service is temporarily unavailable. Please try again later.';
-const RATE_LIMIT_MESSAGE = 'High traffic right now—please wait a few seconds and try again.';
+const MISSING_API_KEY_MESSAGE = 'Server configuration error: NVIDIA_NIM_API_KEY is missing in Vercel Environment Variables. Add it and redeploy.';
 const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 interface IncomingMessage {
@@ -21,6 +20,24 @@ function json(payload: unknown, status = 200) {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
   });
+}
+
+function providerErrorMessage(errorText: string, status: number): string {
+  const fallback = `NVIDIA NIM request failed (${status}).`;
+  try {
+    const parsed = JSON.parse(errorText);
+    const candidates = [
+      parsed?.detail,
+      parsed?.error?.message,
+      typeof parsed?.error === 'string' ? parsed.error : undefined,
+      parsed?.message,
+      parsed?.title,
+    ];
+    const message = candidates.find((candidate): candidate is string => typeof candidate === 'string' && candidate.trim().length > 0);
+    return message?.trim() || errorText.trim() || fallback;
+  } catch {
+    return errorText.trim() || fallback;
+  }
 }
 
 function sanitizeMessages(rawMessages: unknown[]): IncomingMessage[] {
@@ -110,8 +127,8 @@ async function streamWebsiteContent(upstream: Response): Promise<Response> {
 export default async function handler(request: Request): Promise<Response> {
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
 
-  const apiKey = process.env.NVIDIA_NIM_API_KEY?.trim();
-  if (!apiKey) return json({ error: SERVICE_UNAVAILABLE_MESSAGE }, 503);
+  const apiKey = (process.env.NVIDIA_NIM_API_KEY || process.env.NVIDIA_API_KEY || '').trim();
+  if (!apiKey) return json({ error: MISSING_API_KEY_MESSAGE }, 503);
 
   let body: Record<string, unknown>;
   try {
@@ -138,13 +155,7 @@ export default async function handler(request: Request): Promise<Response> {
       });
       if (!upstream.ok) {
         const errorText = await upstream.text().catch(() => '');
-        let message = `Model provider request failed (${upstream.status}).`;
-        try {
-          const parsed = JSON.parse(errorText);
-          message = parsed?.detail || parsed?.error?.message || parsed?.message || message;
-        } catch { if (errorText.trim()) message = errorText.slice(0, 300); }
-        if (upstream.status === 429) return json({ error: RATE_LIMIT_MESSAGE }, 429);
-        return json({ error: message }, upstream.status);
+        return json({ error: providerErrorMessage(errorText, upstream.status) }, upstream.status);
       }
       const data = await upstream.json();
       return json({ enhancedPrompt: data?.choices?.[0]?.message?.content?.trim() || prompt });
@@ -165,13 +176,7 @@ export default async function handler(request: Request): Promise<Response> {
     });
     if (!upstream.ok) {
       const errorText = await upstream.text().catch(() => '');
-      let message = `Model provider request failed (${upstream.status}).`;
-      try {
-        const parsed = JSON.parse(errorText);
-        message = parsed?.detail || parsed?.error?.message || parsed?.message || message;
-      } catch { if (errorText.trim()) message = errorText.slice(0, 300); }
-      if (upstream.status === 429) return json({ error: RATE_LIMIT_MESSAGE }, 429);
-      return json({ error: message }, upstream.status);
+      return json({ error: providerErrorMessage(errorText, upstream.status) }, upstream.status);
     }
     return streamWebsiteContent(upstream);
   } catch {

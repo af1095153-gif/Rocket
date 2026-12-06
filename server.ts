@@ -11,8 +11,7 @@ const __dirname = path.dirname(__filename);
 
 const NVIDIA_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
 const DEFAULT_MODEL = 'moonshotai/kimi-k3.1-pro';
-const SERVICE_UNAVAILABLE_MESSAGE = 'Service is temporarily unavailable. Please try again later.';
-const RATE_LIMIT_MESSAGE = 'High traffic right now—please wait a few seconds and try again.';
+const MISSING_API_KEY_MESSAGE = 'Server configuration error: NVIDIA_NIM_API_KEY is missing in Vercel Environment Variables. Add it and redeploy.';
 const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 const app = express();
@@ -23,6 +22,24 @@ interface IncomingMessage {
   content: string;
   imageDataUrl?: string;
   selectedElement?: SelectedElementInfo;
+}
+
+function providerErrorMessage(errorText: string, status: number): string {
+  const fallback = `NVIDIA NIM request failed (${status}).`;
+  try {
+    const parsed = JSON.parse(errorText);
+    const candidates = [
+      parsed?.detail,
+      parsed?.error?.message,
+      typeof parsed?.error === 'string' ? parsed.error : undefined,
+      parsed?.message,
+      parsed?.title,
+    ];
+    const message = candidates.find((candidate): candidate is string => typeof candidate === 'string' && candidate.trim().length > 0);
+    return message?.trim() || errorText.trim() || fallback;
+  } catch {
+    return errorText.trim() || fallback;
+  }
 }
 
 function sanitizeMessages(rawMessages: unknown[]): IncomingMessage[] {
@@ -79,10 +96,16 @@ function sanitizeFiles(rawFiles: unknown): Record<string, string> | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+app.get('/api/status', (_req, res) => {
+  const apiKey = (process.env.NVIDIA_NIM_API_KEY || process.env.NVIDIA_API_KEY || '').trim();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ hasServerKey: Boolean(apiKey) });
+});
+
 app.post('/api/generate', async (req, res) => {
-  const apiKey = process.env.NVIDIA_NIM_API_KEY?.trim();
+  const apiKey = (process.env.NVIDIA_NIM_API_KEY || process.env.NVIDIA_API_KEY || '').trim();
   if (!apiKey) {
-    res.status(503).json({ error: SERVICE_UNAVAILABLE_MESSAGE });
+    res.status(503).json({ error: MISSING_API_KEY_MESSAGE });
     return;
   }
 
@@ -125,18 +148,7 @@ app.post('/api/generate', async (req, res) => {
 
       if (!upstream.ok) {
         const errText = await upstream.text().catch(() => '');
-        let message = `NVIDIA NIM enhance failed (${upstream.status}).`;
-        try {
-          const parsed = JSON.parse(errText);
-          message = parsed?.detail || parsed?.error?.message || parsed?.message || message;
-        } catch {
-          if (errText.trim()) message = errText.slice(0, 300);
-        }
-        if (upstream.status === 429) {
-          res.status(429).json({ error: RATE_LIMIT_MESSAGE });
-          return;
-        }
-        res.status(upstream.status).json({ error: message });
+        res.status(upstream.status).json({ error: providerErrorMessage(errText, upstream.status) });
         return;
       }
 
@@ -189,24 +201,7 @@ app.post('/api/generate', async (req, res) => {
 
     if (!upstream.ok) {
       const errorText = await upstream.text().catch(() => '');
-      let message = `NVIDIA NIM request failed (${upstream.status}).`;
-      try {
-        const parsed = JSON.parse(errorText);
-        message = parsed?.detail || parsed?.error?.message || parsed?.message || message;
-      } catch {
-        if (errorText.trim()) {
-          message = errorText.slice(0, 300);
-        }
-      }
-
-      if (upstream.status === 429) {
-        res.status(429).json({ error: RATE_LIMIT_MESSAGE });
-        return;
-      } else if (upstream.status === 404) {
-        message = `Model "${model}" was not found on NVIDIA NIM. Verify the model ID.`;
-      }
-
-      res.status(upstream.status).json({ error: message });
+      res.status(upstream.status).json({ error: providerErrorMessage(errorText, upstream.status) });
       return;
     }
 

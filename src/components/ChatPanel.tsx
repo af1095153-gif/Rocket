@@ -13,10 +13,13 @@ import {
   X,
 } from 'lucide-react';
 import { STARTER_TEMPLATES } from '../data/starters';
-import type { ChatMessage, SelectedElementInfo } from '../types/builder';
+import type { ChatMessage, NimModelOption, SelectedElementInfo } from '../types/builder';
 
 interface ChatPanelProps {
   messages: ChatMessage[];
+  modelOptions: NimModelOption[];
+  selectedModel: string;
+  onSelectModel: (model: string) => void;
   promptValue: string;
   attachedImage: string | null;
   selectedElement: SelectedElementInfo | null;
@@ -33,6 +36,9 @@ interface ChatPanelProps {
 
 export function ChatPanel({
   messages,
+  modelOptions,
+  selectedModel,
+  onSelectModel,
   promptValue,
   attachedImage,
   selectedElement,
@@ -50,6 +56,12 @@ export function ChatPanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [expandedFilesMsg, setExpandedFilesMsg] = useState<Record<string, boolean>>({});
+  const landingStarterLabels: Record<string, string> = {
+    saas: 'Luxury SaaS Landing',
+    portfolio: 'Minimalist Portfolio',
+    ecommerce: 'E-Commerce Store',
+    'ai-startup': 'AI Startup',
+  };
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -94,46 +106,26 @@ export function ChatPanel({
   };
 
   return (
-    <aside className="flex h-full min-h-0 flex-col bg-[#09090b]">
-      {/* Chat History */}
-      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+    <aside className={`flex h-full min-h-0 flex-col bg-[#09090b] ${messages.length === 0 ? 'landing-layout' : ''}`}>
+      <div className={`chat-history flex-1 space-y-4 overflow-y-auto px-4 py-4 ${messages.length === 0 ? 'landing-history' : ''}`}>
         {messages.length === 0 ? (
-          <div className="flex h-full flex-col justify-between gap-6 py-1">
-            <div>
-              <div className="flex items-center gap-2 text-xs font-medium text-emerald-400">
-                <Cpu className="h-3.5 w-3.5" />
-                <span>NVIDIA NIM Website Builder</span>
-              </div>
-              <h1 className="mt-2 text-lg font-semibold tracking-tight text-zinc-100">
-                Build, inspect, and refine multi-page sites
-              </h1>
-              <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
-                Describe a site, paste a reference screenshot, or toggle Select Element in the preview to target any component directly.
-              </p>
-
+          <div className="landing-content mx-auto w-full max-w-3xl text-center">
+            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-zinc-800 bg-[#111113] px-3 py-1.5 text-[11px] font-medium text-zinc-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              Your creative studio is ready
             </div>
-
-            <div>
-              <p className="mb-2 text-[11px] font-medium text-zinc-400">Starter Templates</p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                {STARTER_TEMPLATES.map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => handleSelectStarter(tpl.prompt)}
-                    className="rounded-lg border border-zinc-800 bg-[#111113] px-3 py-2.5 text-left transition-colors hover:border-emerald-500/40 hover:bg-zinc-900"
-                  >
-                    <div className="text-xs font-medium text-zinc-100">{tpl.label}</div>
-                    <div className="mt-0.5 truncate text-[11px] text-zinc-400">{tpl.summary}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <h1 className="text-balance text-3xl font-semibold tracking-tight text-zinc-50 sm:text-4xl">
+              What will you build today?
+            </h1>
+            <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-zinc-400">
+              Start with an idea, a screenshot, or a direction. Your first draft will appear here as you work.
+            </p>
           </div>
         ) : (
           messages.map((msg) => {
             const isUser = msg.role === 'user';
             const filesList = msg.updatedFiles && msg.updatedFiles.length > 0 ? msg.updatedFiles : [];
+            const activeFileName = msg.statusText?.match(/^Writing\s+(.+?)(?:\.{3}|…)?$/i)?.[1]?.trim();
             const isExpanded = Boolean(expandedFilesMsg[msg.id]);
 
             return (
@@ -172,9 +164,22 @@ export function ChatPanel({
                   {!isUser && !msg.error && (msg.isStreaming || filesList.length > 0) && (
                     <div className="mt-2 border-t border-zinc-800 pt-2 text-[11px] text-zinc-400">
                       {msg.isStreaming ? (
-                        <div className="flex items-center gap-1.5 text-emerald-400">
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                          <span>{msg.statusText || 'Generating code...'}</span>
+                        <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3">
+                          <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+                            <span>{msg.statusText || 'Designing & writing code…'}</span>
+                          </div>
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {['index.html', 'styles.css', 'script.js'].map((filename) => {
+                              const isActive = activeFileName?.includes(filename);
+                              const isReady = filesList.includes(filename);
+                              return (
+                                <span key={filename} className={`rounded-md border px-2 py-1 font-mono text-[10px] transition-colors ${isActive ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : isReady ? 'border-zinc-700 bg-zinc-900 text-zinc-300' : 'border-zinc-800 text-zinc-500'}`}>
+                                  {filename}
+                                </span>
+                              );
+                            })}
+                          </div>
                         </div>
                       ) : (
                         <div>
@@ -214,7 +219,7 @@ export function ChatPanel({
       </div>
 
       {/* Prompt Input Area */}
-      <div className="border-t border-zinc-800 bg-[#09090b] p-3">
+      <div className={`prompt-dock border-t border-zinc-800 bg-[#09090b] p-3 ${messages.length === 0 ? 'landing-dock' : ''}`}>
         {messages.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-1.5">
             {STARTER_TEMPLATES.map((tpl) => (
@@ -235,7 +240,7 @@ export function ChatPanel({
             e.preventDefault();
             onSubmitPrompt();
           }}
-          className="rounded-xl border border-zinc-800 bg-[#111113] p-2.5 focus-within:border-emerald-500/60"
+          className={`prompt-card rounded-xl border border-zinc-800 bg-[#111113] p-3 transition-colors duration-150 focus-within:border-zinc-600 ${messages.length === 0 ? 'landing-prompt-card' : ''}`}
         >
           {/* Active Selected Element + Attached Image Previews */}
           {(selectedElement || attachedImage) && (
@@ -294,8 +299,8 @@ export function ChatPanel({
                 }
               }
             }}
-            placeholder="Describe a website, paste a screenshot, or pick an element to edit..."
-            className="w-full resize-none bg-transparent px-1 py-0.5 text-xs leading-relaxed text-zinc-100 placeholder-zinc-500 outline-none"
+            placeholder={messages.length === 0 ? 'Describe the site you have in mind…' : 'Ask for a change, paste a screenshot, or target an element…'}
+            className={`w-full resize-none bg-transparent px-1 py-0.5 text-sm leading-relaxed text-zinc-100 placeholder-zinc-500 outline-none ${messages.length === 0 ? 'landing-textarea' : ''}`}
           />
 
           <input
@@ -312,7 +317,21 @@ export function ChatPanel({
           />
 
           <div className="mt-2 flex items-center justify-between gap-2 border-t border-zinc-800/80 pt-2">
-            <div className="flex items-center gap-1">
+            <div className="flex min-w-0 items-center gap-1.5">
+              {messages.length === 0 && (
+                <>
+                  <label className="sr-only" htmlFor="builder-model-select">AI model</label>
+                  <select
+                    id="builder-model-select"
+                    aria-label="Select AI model"
+                    value={selectedModel}
+                    onChange={(event) => onSelectModel(event.target.value)}
+                    className="h-8 max-w-36 rounded-md border border-zinc-800 bg-[#09090b] px-2 text-[11px] font-medium text-zinc-300 outline-none transition-colors hover:border-zinc-700 focus:border-zinc-600"
+                  >
+                    {modelOptions.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
+                  </select>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -321,7 +340,7 @@ export function ChatPanel({
                 className="flex items-center gap-1 rounded-md border border-zinc-800 bg-[#09090b] px-2 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 whitespace-nowrap"
               >
                 <ImagePlus className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Image</span>
+                <span className="hidden sm:inline">Screenshot</span>
               </button>
 
               <button
@@ -330,7 +349,7 @@ export function ChatPanel({
                 onClick={onEnhancePrompt}
                 aria-label="Enhance prompt with AI"
                 title="Expand short idea into full design brief"
-                className="flex items-center gap-1 rounded-md border border-zinc-800 bg-[#09090b] px-2 py-1 text-[11px] font-medium text-violet-300 transition-colors hover:border-violet-500/40 hover:bg-violet-500/10 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                className="flex items-center gap-1 rounded-md border border-zinc-800 bg-[#09090b] px-2 py-1 text-[11px] font-medium text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
               >
                 {isEnhancing ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -345,7 +364,7 @@ export function ChatPanel({
               <button
                 type="button"
                 onClick={onStopGenerating}
-                className="flex items-center gap-1.5 rounded-md bg-red-500/15 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/25 whitespace-nowrap shrink-0"
+                className="flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-800 whitespace-nowrap shrink-0"
               >
                 <Square className="h-3 w-3 fill-current" />
                 <span>Stop Generating</span>
@@ -354,7 +373,7 @@ export function ChatPanel({
               <button
                 type="submit"
                 disabled={!promptValue.trim()}
-                className="flex items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap shrink-0"
+                className="flex items-center gap-1.5 rounded-md bg-zinc-50 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap shrink-0"
               >
                 <ArrowUp className="h-3.5 w-3.5" />
                 <span>Generate</span>
@@ -362,6 +381,20 @@ export function ChatPanel({
             )}
           </div>
         </form>
+        {messages.length === 0 && (
+          <div className="landing-starters mx-auto mt-4 flex max-w-3xl flex-wrap justify-center gap-2">
+            {STARTER_TEMPLATES.filter((tpl) => landingStarterLabels[tpl.id]).map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => onSubmitPrompt(tpl.prompt)}
+                className="h-9 rounded-full border border-zinc-800 bg-[#111113] px-3.5 text-xs font-medium text-zinc-300 transition-colors duration-150 hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-50"
+              >
+                {landingStarterLabels[tpl.id]}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </aside>
   );
